@@ -1,4 +1,5 @@
 #include "../sgemm/sgemm.hpp"
+#include "test_loader.hpp"
 
 #include <initializer_list>
 #include <stdexcept>
@@ -17,10 +18,11 @@ template <typename T>
 static T* matmul(const Tensor<T>& MatA, const Tensor<T>& MatB);
 
 int main() {
-    auto dummy_mat_a = generate_dummy_matrix<float>({Y, X});
-    auto dummy_mat_b = generate_dummy_matrix<float>({Y, X});
-    auto MatA = Tensor<float>::from_host(dummy_mat_a, {Y, X});
-    auto MatB = Tensor<float>::from_host(dummy_mat_b, {Y, X});
+    auto data_a = Test::read_data<float>("tests/float_dummy_a.bin", {Y, X});
+    auto data_b = Test::read_data<float>("tests/float_dummy_b.bin", {Y, X});
+
+    auto MatA = Tensor<float>::from_host(data_a, {Y, X});
+    auto MatB = Tensor<float>::from_host(data_b, {Y, X});
     auto HostMatA = MatA.clone().to_host();
     auto HostMatB = MatB.clone().to_host();
 
@@ -43,8 +45,8 @@ int main() {
         if (error) break;
     }
 
-    std::free(dummy_mat_a);
-    std::free(dummy_mat_b);
+    std::free(data_a);
+    std::free(data_b);
     std::free(TestC);
 
     if (!error)
@@ -52,6 +54,7 @@ int main() {
     return 0;
 }
 
+// generate a random floats matrix for a given shape
 template <typename T>
 static T* generate_dummy_matrix(const std::initializer_list<const int64_t> shape) {
     auto sh = std::span<const int64_t>(shape.begin(), shape.end());
@@ -77,6 +80,7 @@ static T* generate_dummy_matrix(const std::initializer_list<const int64_t> shape
     return mat;
 }
 
+// CPU based matmul for verification against the GPU result
 template <typename T>
 static T* matmul(const Tensor<T>& MatA, const Tensor<T>& MatB) {
     // verify multiplication requirements
@@ -99,12 +103,11 @@ static T* matmul(const Tensor<T>& MatA, const Tensor<T>& MatB) {
     if (!mat && bytes > 0)
         throw std::runtime_error("matmul: matrix space allocation failed");
     for (std::size_t i = 0; i < M; ++i) {
-        for (std::size_t j = 0; j < N; ++j) {
-            T sum = 0;
-            for (std::size_t k = 0; k < K; ++k) {
-                sum += MatA.data()[i*K + k] * MatB.data()[k*N + j];
+        for (std::size_t k = 0; k < K; ++k) {
+            const T a = MatA.data()[i*K + k];
+            for (std::size_t j = 0; j < N; ++j) {
+                mat[i*N + j] += a * MatB.data()[k*N + j];
             }
-            mat[i*N + j] = sum;
         }
     }
 
