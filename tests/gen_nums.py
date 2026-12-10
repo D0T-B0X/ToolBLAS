@@ -1,3 +1,9 @@
+r"""
+Generate test cases for a given size and store them in a given file
+To use:
+python gen_nums.py --size=<size> --file=<filename>
+"""
+
 from random import uniform
 import argparse
 import struct
