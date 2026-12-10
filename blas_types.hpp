@@ -1,10 +1,11 @@
 #pragma once
 
+#include <initializer_list>
 #include <stdexcept>
-#include <cstdio>
 #include <cstdint>
 #include <cstdlib>
 #include <cstring>
+#include <cstdio>
 #include <vector>
 #include <span>
 
@@ -34,8 +35,9 @@ struct TensorView {
     int64_t ndim;
 };
 
-template <typename T> struct dtype_of;
-// type traits for supported dtypes  
+template <typename T> inline constexpr bool unsupported_type = false;
+template <typename T> struct dtype_of { static_assert(unsupported_type<T>, "unsupported type"); };
+// supported dtypes  
 template<> struct dtype_of<float> { static constexpr DType value = DType::F32; };
 template<> struct dtype_of<double> { static constexpr DType value = DType::F64; };
 template<> struct dtype_of<uint32_t> { static constexpr DType value = DType::U32; };
@@ -98,6 +100,17 @@ public:
     }
 
     /**
+     * @brief Create an empty tensor
+     * 
+     * @param shape dimensions of the tensor
+     * @param device the devive the tensor will live on
+     * @return Tensor 
+     */    
+    [[ nodiscard ]] static Tensor empty(std::initializer_list<const int64_t> shape, Device device) {
+        return empty(std::span<const int64_t>(shape.begin(), shape.end()), device);
+    } 
+
+    /**
      * @brief Create a new tensor on the GPU using data from host
      * 
      * @param src Pointer to the source data
@@ -119,11 +132,22 @@ public:
     }
 
     /**
+     * @brief Create a new tensor on the GPU using data from host
+     * 
+     * @param src Pointer to the source data
+     * @param shape dimensions of the tensor
+     * @return Tensor 
+     */
+    [[ nodiscard ]] static Tensor from_host(const T* src, std::initializer_list<const int64_t> shape) {
+        return from_host(src, std::span(shape.begin(), shape.end()));
+    }
+
+    /**
      * @brief returns a non owned tensor for device operations
      * 
      * @return TensorView<T> 
      */
-    [[ nodiscard ]] TensorView<T> view() const {
+    [[ nodiscard ]] const TensorView<T> view() const {
         if (ndim() > 4) throw std::runtime_error("Tensor::view: tensor rank cannot be over 4 for now");
 
         TensorView<T> v;
@@ -142,9 +166,9 @@ public:
      * 
      * @return Tensor 
      */
-    void to_device() {
+    [[ nodiscard ]] Tensor to_device() {
         // tensor is already on the GPU
-        if (this->device_ == Device::GPU) return;
+        if (this->device_ == Device::GPU) return std::move(*this);
         if (!this->owned_) {
             throw std::logic_error("Tensor::to_device: cannot move a non owning tensor." 
                                         "Use clone() to copy the tensor first");
@@ -169,6 +193,7 @@ public:
 
         // change the device type
         this->device_ = Device::GPU;
+        std::move(*this);
     }
 
     /**
@@ -176,9 +201,9 @@ public:
      * 
      * @return Tensor 
      */
-    void to_host() {
+    [[ nodiscard ]] Tensor to_host() {
         // tensor is already on the host
-        if (this->device_ == Device::CPU) return;
+        if (this->device_ == Device::CPU) return std::move(*this);
         if (!this->owned_) {
             throw std::logic_error("Tensor::to_host: cannot move a non-owned tensor."
                                         "Use clone() to copy the tensor first");
@@ -199,6 +224,7 @@ public:
         this->data_ = ptr;
 
         this->device_ = Device::CPU;
+        return std::move(*this);
     }   
 
     /**
