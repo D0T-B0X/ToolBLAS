@@ -1,3 +1,9 @@
+/**
+ * @file execution.cpp
+ * @brief Simple execution test to verify no runtime errors in the kernel 
+ * 
+ */
+
 #include "../sgemm/sgemm.hpp"
 #include "helper.hpp"
 
@@ -12,7 +18,7 @@ int main(int argc, char* argv[]) {
     auto MatA = Tensor<float>::from_host(test_mat_a, {XA, YA});
     auto MatB = Tensor<float>::from_host(test_mat_b, {XB, YB});
 
-    auto MatC = SGEMM::s_matmul(MatA, MatB);
+    auto MatC = SGEMM::sgemm(MatA, MatB);
     
     std::free(test_mat_a);
     std::free(test_mat_b);

@@ -24,8 +24,17 @@ namespace SGEMM
 
 static constexpr inline size_t BLOCK_DIM = 16;
 
+/**
+ * @brief sgemm kernel to multiply two matrices and store the result in the third
+ * 
+ * @tparam T 
+ * @param mat_a first input matrix
+ * @param mat_b second input matrix
+ * @param mat_c result matrix
+ * @return void
+ */
 template <typename T>
-__global__ void s_matmul_device(TensorView<T> mat_a, TensorView<T> mat_b, TensorView<T> mat_c) {
+__global__ void sgemm_device(TensorView<T> mat_a, TensorView<T> mat_b, TensorView<T> mat_c) {
     u64 M = mat_a.shape[0];
     u64 N = mat_b.shape[1];
     u64 K = mat_a.shape[1];
@@ -148,7 +157,7 @@ __global__ void s_matmul_device(TensorView<T> mat_a, TensorView<T> mat_b, Tensor
 }
 
 template <typename T>
-[[ nodiscard ]] Tensor<T> s_matmul(const Tensor<T>& mat_a, const Tensor<T>& mat_b) {
+[[ nodiscard ]] Tensor<T> sgemm(const Tensor<T>& mat_a, const Tensor<T>& mat_b) {
     // verify multiplication requirements
     if (mat_a.ndim() != 2 || mat_b.ndim() != 2) 
         throw std::runtime_error(
@@ -202,7 +211,7 @@ template <typename T>
 #endif
 
 #ifndef SGEMM_TIMING
-    s_matmul_device<<<grid, block>>>(mat_a.view(), mat_b.view(), out.view());    
+    sgemm_device<<<grid, block>>>(mat_a.view(), mat_b.view(), out.view());    
     HIP_CHECK(hipGetLastError());
 #endif
 
@@ -249,8 +258,8 @@ Tensor<T> rocblas_matmul(const Tensor<T>& MatA, const Tensor<T>& MatB) {
 template Tensor<float> rocblas_matmul(const Tensor<float>&, const Tensor<float>&);
 #endif
 
-template Tensor<float> s_matmul(const Tensor<float>&, const Tensor<float>&);
-template Tensor<double> s_matmul(const Tensor<double>&, const Tensor<double>&);
+template Tensor<float> sgemm(const Tensor<float>&, const Tensor<float>&);
+template Tensor<double> sgemm(const Tensor<double>&, const Tensor<double>&);
 
 } // namespace SGEMM
 } // namespace toolBLAS

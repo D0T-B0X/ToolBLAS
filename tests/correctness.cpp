@@ -1,3 +1,10 @@
+/**
+ * @file correctness.cpp
+ * @brief Verification test to ensure matrix multiplication results from 
+ *        the kernel are correct 
+ * 
+ */
+
 #include "../sgemm/sgemm.hpp"
 #include "helper.hpp"
 
@@ -18,7 +25,7 @@ int main(int argc, char* argv[]) {
     auto HostMatB = MatB.clone().to_host();
 
     auto TestC = Test::matmul<float>(HostMatA, HostMatB);
-    auto MatC = SGEMM::s_matmul(MatA, MatB).to_host();
+    auto MatC = SGEMM::sgemm(MatA, MatB).to_host();
 
     // value verification
     bool error = false;

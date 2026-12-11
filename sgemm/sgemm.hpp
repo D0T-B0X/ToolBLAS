@@ -7,27 +7,15 @@ namespace SGEMM
 {
 
 /**
- * @brief 
+ * @brief multiplies two matrices
  * 
  * @tparam T 
- * @param mat_a 
- * @param mat_b 
- * @return Tensor<T> 
+ * @param mat_a first matrix input
+ * @param mat_b second matrix input
+ * @return Tensor<T> a tensor object with the result
  */
 template <typename T>
-Tensor<T> s_matmul(const Tensor<T>& mat_a, const Tensor<T>& mat_b);
-
-/**
- * @brief 
- * 
- * @tparam T 
- * @param mat_a 
- * @param mat_b 
- * @param mat_c 
- * @return __global__ 
- */
-template <typename T>
-__global__ void s_matmul_device(TensorView<T> mat_a, TensorView<T> mat_b, TensorView<T> mat_c);
+Tensor<T> sgemm(const Tensor<T>& mat_a, const Tensor<T>& mat_b);
 
 #ifdef SGEMM_TIMING
 template <typename T>

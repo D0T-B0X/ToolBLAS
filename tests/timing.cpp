@@ -24,7 +24,7 @@ int main(int argc, char* argv[]) {
     auto HostMatA = MatA.clone().to_host();
     auto HostMatB = MatB.clone().to_host();
 
-    auto MatC = SGEMM::s_matmul(MatA, MatB).to_host();
+    auto MatC = SGEMM::sgemm(MatA, MatB).to_host();
 
     auto C = SGEMM::rocblas_matmul(MatA, MatB).to_host();
 
