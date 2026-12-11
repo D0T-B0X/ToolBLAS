@@ -23,6 +23,11 @@
 namespace toolBLAS 
 {
 
+using u64 = uint64_t;
+using u32 = uint64_t;
+using i64 = int64_t;
+using i32 = int32_t;
+
 enum class DType : uint8_t { F32 = 0, F64 = 1, U32 = 2, U64 = 3 };
 enum class Device : uint8_t { CPU, GPU };
 
