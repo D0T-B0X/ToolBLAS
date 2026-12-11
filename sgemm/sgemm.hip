@@ -1,9 +1,16 @@
 #include "../blas_types.hpp"
 #include "sgemm.hpp"
 
+#include <hip/amd_detail/amd_hip_runtime.h>
+#include <hip/amd_detail/amd_hip_vector_types.h>
+#include <rocblas/internal/rocblas-auxiliary.h>
+#include <rocblas/internal/rocblas-types.h>
+#include <rocblas/rocblas.h>
 #include <hip/hip_runtime.h>
 
+#include <type_traits>
 #include <stdexcept>
+#include <cstdint>
 
 #ifdef SGEMM_TIMING
 #include <print>
@@ -15,58 +22,94 @@ namespace toolBLAS
 namespace SGEMM 
 {
 
-static constexpr inline size_t BLOCK_DIM = 16; 
+static constexpr inline size_t BLOCK_DIM = 16;
 
 template <typename T>
 __global__ void s_matmul_device(TensorView<T> mat_a, TensorView<T> mat_b, TensorView<T> mat_c) {
-    uint64_t M = mat_a.shape[0];
-    uint64_t N = mat_b.shape[1];
-    uint64_t K = mat_a.shape[1];
+    u64 M = mat_a.shape[0];
+    u64 N = mat_b.shape[1];
+    u64 K = mat_a.shape[1];
 
-    int tx = threadIdx.x;
-    int ty = threadIdx.y;
+    u32 tx = threadIdx.x;
+    u32 ty = threadIdx.y;
 
-    uint64_t bx = blockIdx.x;
-    uint64_t by = blockIdx.y;
+    u64 bx = blockIdx.x;
+    u64 by = blockIdx.y;
 
-    int tid = ty * BLOCK_DIM + tx;
+    u32 tid = ty * BLOCK_DIM + tx;
 
-    __shared__ T tile_a[64][16];
-    __shared__ T tile_b[16][64];
+    __shared__ T tile_a[128][17];
+    __shared__ T tile_b[16][128];
 
-    int load_a_row = tid / 4; int load_a_col = (tid % 4) * 4;
-    int load_b_row = tid / 16; int load_b_col = (tid % 16) * 4;
-    uint64_t a_row = by * 64 + load_a_row;
-    uint64_t b_col = bx * 64 + load_b_col;
+    u32 load_a_row = tid / 2; u32 load_a_col = (tid % 2) * 8;
+    u32 load_b_row = tid / 16; u32 load_b_col = (tid % 16) * 8;
+    u64 a_row = by * 128 + load_a_row;
+    u64 b_col = bx * 128 + load_b_col;
 
-    T acc[4][4] = {{}};
-    T reg_a[4] = {};
-    T reg_b[4] = {};
-    for (uint64_t i = 0; i < ((K + 15) / 16); ++i) {        
-        uint64_t a_col = i * 16 + load_a_col;
-        uint64_t b_row = i * 16 + load_b_row;
+    T acc[8][8] = {{}};
+    T reg_a[8] = {};
+    T reg_b[8] = {};
+    for (u64 i = 0; i < ((K + 15) / 16); ++i) {        
+        u64 a_col = i * 16 + load_a_col;
+        u64 b_row = i * 16 + load_b_row;
 
-        #pragma unroll
-        for (int e = 0; e < 4; ++e) {
-            tile_a[load_a_row][load_a_col + e] 
-                = (a_row < M && a_col + e < K) ? mat_a.data[a_row * K + a_col + e] : 0.0f;
-            tile_b[load_b_row][load_b_col + e] 
-                = (b_row < K && b_col + e < N) ? mat_b.data[b_row * N + b_col + e] : 0.0f;
+        if constexpr (std::is_same_v<T, float>) {
+            const float* a_ptr = &mat_a.data[a_row * K + a_col];
+            if (a_row < M && a_col + 7 < K && (reinterpret_cast<uintptr_t>(a_ptr) % 16 == 0)) {
+                float4 tmp_a = *reinterpret_cast<const float4*>(&mat_a.data[a_row * K + a_col]);
+                tile_a[load_a_row][load_a_col + 0] = tmp_a.x;
+                tile_a[load_a_row][load_a_col + 1] = tmp_a.y;
+                tile_a[load_a_row][load_a_col + 2] = tmp_a.z;
+                tile_a[load_a_row][load_a_col + 3] = tmp_a.w;
+                tmp_a = *reinterpret_cast<const float4*>(&mat_a.data[a_row * K + a_col + 4]);
+                tile_a[load_a_row][load_a_col + 4] = tmp_a.x;
+                tile_a[load_a_row][load_a_col + 5] = tmp_a.y;
+                tile_a[load_a_row][load_a_col + 6] = tmp_a.z;
+                tile_a[load_a_row][load_a_col + 7] = tmp_a.w;
+            } else {
+                #pragma unroll
+                for (u32 e = 0; e < 8; ++e) {
+                    tile_a[load_a_row][load_a_col + e] 
+                        = (a_row < M && a_col + e < K) ? mat_a.data[a_row * K + a_col + e] : T(0);
+                }
+            }
+
+            const float* b_ptr = &mat_b.data[b_row * N + b_col];
+            if (b_row < K && b_col + 7 < N && (reinterpret_cast<uintptr_t>(b_ptr) % 16 == 0)) {
+                float4 tmp_b = *reinterpret_cast<const float4*>(b_ptr);
+                *reinterpret_cast<float4*>(&tile_b[load_b_row][load_b_col]) = tmp_b;
+                tmp_b = *reinterpret_cast<const float4*>(b_ptr + 4);
+                *reinterpret_cast<float4*>(&tile_b[load_b_row][load_b_col + 4]) = tmp_b;
+            } else {
+                #pragma unroll
+                for (u32 e = 0; e < 8; ++e) {
+                    tile_b[load_b_row][load_b_col + e] 
+                        = (b_row < K && b_col + e < N) ? mat_b.data[b_row * N + b_col + e] : T(0);
+                }
+            }
+        } else {
+            #pragma unroll
+            for (u32 e = 0; e < 8; ++e) {
+                tile_a[load_a_row][load_a_col + e] 
+                    = (a_row < M && a_col + e < K) ? mat_a.data[a_row * K + a_col + e] : T(0);
+                tile_b[load_b_row][load_b_col + e] 
+                    = (b_row < K && b_col + e < N) ? mat_b.data[b_row * N + b_col + e] : T(0);
+            }
         }
         __syncthreads();
 
-        for (int k = 0; k < 16; ++k) {
+        for (u32 k = 0; k < 16; ++k) {
             // read 4 values from lds into the registers
             #pragma unroll
-            for (int l = 0; l < 4; ++l) {
-                reg_a[l] = tile_a[ty * 4 + l][k];
-                reg_b[l] = tile_b[k][tx * 4 + l];
+            for (u32 l = 0; l < 8; ++l) {
+                reg_a[l] = tile_a[ty * 8 + l][k];
+                reg_b[l] = tile_b[k][tx * 8 + l];
             }
 
             #pragma unroll
-            for (int l = 0; l < 4; ++l) { 
+            for (u32 l = 0; l < 8; ++l) { 
                 #pragma unroll
-                for (int m = 0; m < 4; ++m) {
+                for (u32 m = 0; m < 8; ++m) {
                     acc[l][m] += reg_a[l] * reg_b[m];
                 }
             }
@@ -75,41 +118,59 @@ __global__ void s_matmul_device(TensorView<T> mat_a, TensorView<T> mat_b, Tensor
     }
 
     #pragma unroll
-    for (int i = 0; i < 4; ++i) {
-        uint64_t out_row = by * 64 + ty * 4 + i;
-        #pragma unroll
-        for (int j = 0; j < 4; ++j) {
-            uint64_t out_col = bx * 64 + tx * 4 + j;
-            if (out_row < M && out_col < N)
-                mat_c.data[out_row * N + out_col] = acc[i][j];
+    for (u32 i = 0; i < 8; ++i) {
+        u64 out_row = by * 128 + ty * 8 + i;
+        u64 out_col = bx * 128 + tx * 8;
+        if constexpr (std::is_same_v<T, float>) {
+            const float* c_ptr = &mat_c.data[out_row * N + out_col];
+            if (out_row < M && out_col + 7 < N && (reinterpret_cast<uintptr_t>(c_ptr) % 16 == 0)) {
+                float4 tmp_c = make_float4(acc[i][0], acc[i][1], acc[i][2], acc[i][3]);
+                *reinterpret_cast<float4*>(&mat_c.data[out_row * N + out_col]) = tmp_c;
+                tmp_c = make_float4(acc[i][4], acc[i][5], acc[i][6], acc[i][7]);
+                *reinterpret_cast<float4*>(&mat_c.data[out_row * N + out_col + 4]) = tmp_c;
+            } else {
+                #pragma unroll
+                for (u32 j = 0; j < 8; ++j) {
+                    u64 out_col = bx * 128 + tx * 8 + j;
+                    if (out_row < M && out_col < N)
+                        mat_c.data[out_row * N + out_col] = acc[i][j];
+                }  
+            }
+        } else {        
+            #pragma unroll
+            for (u32 j = 0; j < 8; ++j) {
+                u64 out_col = bx * 128 + tx * 8 + j;
+                if (out_row < M && out_col < N)
+                    mat_c.data[out_row * N + out_col] = acc[i][j];
+            }
         }
     }
 }
 
 template <typename T>
-Tensor<T> s_matmul(const Tensor<T>& mat_a, const Tensor<T>& mat_b) {
+[[ nodiscard ]] Tensor<T> s_matmul(const Tensor<T>& mat_a, const Tensor<T>& mat_b) {
     // verify multiplication requirements
     if (mat_a.ndim() != 2 || mat_b.ndim() != 2) 
         throw std::runtime_error(
-            "SGEMM::s_matmul_float: expected matrices as input");
+            "SGEMM::s_matmul: expected matrices as input");
     if (mat_a.shape()[1] != mat_b.shape()[0]) 
         throw std::runtime_error(
-            "SGEMM::s_matmul_float: invalid dimensions for matrix multiplication");
+            "SGEMM::s_matmul: invalid dimensions for matrix multiplication");
     if (mat_a.device() != Device::GPU || mat_b.device() != Device::GPU) 
         throw std::runtime_error(
-            "SGEMM::s_matmul_float: expected matrices on GPU");
+            "SGEMM::s_matmul: expected matrices on GPU");
 
     // output tensor dimensions
-    const int64_t M = mat_a.shape()[0];
-    const int64_t N = mat_b.shape()[1];
+    const i64 M = mat_a.shape()[0];
+    const i64 N = mat_b.shape()[1];
 
     Tensor<T> out = Tensor<T>::empty({M, N}, mat_a.device());
 
     // helper for grid dim calculation
-    auto ceil_div = [](int64_t a, int64_t b) -> int64_t { return (a + b - 1) / b; };
+    auto ceil_div = [](i64 a, i64 b) -> i64 { return (a + b - 1) / b; };
 
     dim3 block(16, 16);
-    dim3 grid(ceil_div(N, 64), ceil_div(M, 64));
+    dim3 grid(ceil_div(N, 128), ceil_div(M, 128));
 
 #ifdef SGEMM_TIMING
     hipEvent_t start, stop;
@@ -132,7 +193,12 @@ Tensor<T> s_matmul(const Tensor<T>& mat_a, const Tensor<T>& mat_b) {
     HIP_CHECK(hipEventDestroy(stop));
     HIP_CHECK(hipGetLastError());
 
+    const i64 K = mat_a.shape()[1];
+    std::size_t ops = M*N*K*2;
+    double throughput = ops / static_cast<double>(elapsed_ms * 0.001);
+
     std::println("SGEMM::s_matmul :: Timing Debug :: Kernel time: {}ms", elapsed_ms);
+    std::println("SGEMM::s_matmul :: Timing Debug :: Final throughout: {} TFLOPS", throughput / 1e12);
 #endif
 
 #ifndef SGEMM_TIMING
@@ -142,6 +208,46 @@ Tensor<T> s_matmul(const Tensor<T>& mat_a, const Tensor<T>& mat_b) {
 
     return out;
 }
+
+#ifdef SGEMM_TIMING
+template <typename T>
+Tensor<T> rocblas_matmul(const Tensor<T>& MatA, const Tensor<T>& MatB) {
+    rocblas_handle handle;
+    rocblas_create_handle(&handle);
+
+    const float alpha = 1.0f;
+    const float beta = 0.0f;
+
+    i64 M = MatA.shape()[0];
+    i64 N = MatB.shape()[1];
+    i64 K = MatA.shape()[1];
+
+    auto MatC = Tensor<T>::empty({M, N}, Device::GPU);
+    hipEvent_t start, stop;
+    HIP_CHECK(hipEventCreate(&start));
+    HIP_CHECK(hipEventCreate(&stop));
+    rocblas_sgemm(handle, rocblas_operation_none, rocblas_operation_none, N, M, K, &alpha, MatB.data(), N, MatA.data(), K, &beta, MatC.data(), N);
+    rocblas_sgemm(handle, rocblas_operation_none, rocblas_operation_none, N, M, K, &alpha, MatB.data(), N, MatA.data(), K, &beta, MatC.data(), N);
+    HIP_CHECK(hipGetLastError());
+
+    HIP_CHECK(hipEventRecord(start, 0));
+    rocblas_sgemm(handle, rocblas_operation_none, rocblas_operation_none, N, M, K, &alpha, MatB.data(), N, MatA.data(), K, &beta, MatC.data(), N);
+    HIP_CHECK(hipEventRecord(stop, 0));
+    HIP_CHECK(hipEventSynchronize(stop));
+    float elapsed_ms = 0.0f;
+    HIP_CHECK(hipEventElapsedTime(&elapsed_ms, start, stop));
+
+    std::println("SGEMM::s_matmul :: Timing Debug :: rocBLAS time: {}ms", elapsed_ms);
+    std::size_t ops = M*K*N*2;
+    double throughput = ops / static_cast<double>(elapsed_ms * 0.001);
+    std::println("SGEMM::s_matmul :: Timing Debug :: Final throughout: {} TFLOPS", throughput / 1e12);
+
+    rocblas_destroy_handle(handle);
+    return MatC;
+}
+
+template Tensor<float> rocblas_matmul(const Tensor<float>&, const Tensor<float>&);
+#endif
 
 template Tensor<float> s_matmul(const Tensor<float>&, const Tensor<float>&);
 template Tensor<double> s_matmul(const Tensor<double>&, const Tensor<double>&);
