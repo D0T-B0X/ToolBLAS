@@ -39,7 +39,7 @@ __global__ void s_matmul_device(TensorView<T> mat_a, TensorView<T> mat_b, Tensor
     u32 tid = ty * BLOCK_DIM + tx;
 
     __shared__ T tile_a[128][17];
-    __shared__ T tile_b[16][128];
+    __shared__ T tile_b[16][132];
 
     u32 load_a_row = tid / 2; u32 load_a_col = (tid % 2) * 8;
     u32 load_b_row = tid / 16; u32 load_b_col = (tid % 16) * 8;
@@ -99,7 +99,7 @@ __global__ void s_matmul_device(TensorView<T> mat_a, TensorView<T> mat_b, Tensor
         __syncthreads();
 
         for (u32 k = 0; k < 16; ++k) {
-            // read 4 values from lds into the registers
+            // read 8 values from lds into the registers
             #pragma unroll
             for (u32 l = 0; l < 8; ++l) {
                 reg_a[l] = tile_a[ty * 8 + l][k];
