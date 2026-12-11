@@ -16,8 +16,10 @@ namespace Test
 
 // Argument Parser
 struct Config {
-    int64_t X = 128;
-    int64_t Y = 128;
+    i64 XA = 128;
+    i64 YA = 128;
+    i64 XB = 128;
+    i64 YB = 128;
 };
 
 static bool parse_int64(std::string_view str, int64_t& out) {
@@ -32,24 +34,36 @@ static Config parse_args(int argc, char* argv[]) {
     for (std::size_t i = 1; i < args.size(); ++i) {
         std::string_view arg = args[i];
 
-        if ((arg == "-x" || arg == "--x") && i + 1 < args.size()) {
-            if (!parse_int64(args[++i], cfg.X)) {
+        if ((arg == "-x" || arg == "--x") && i + 2 < args.size()) {
+            if (!parse_int64(args[++i], cfg.XA)) {
+                std::println(stderr, "Invalid value for X: {}", args[i]);
+                std::exit(1);
+            }
+
+            if (!parse_int64(args[++i], cfg.XB)) {
                 std::println(stderr, "Invalid value for X: {}", args[i]);
                 std::exit(1);
             }
         } else if ((arg == "-y" || arg == "--y") && i + 1 < args.size()) {
-            if (!parse_int64(args[++i], cfg.Y)) {
+            if (!parse_int64(args[++i], cfg.YA)) {
+                std::println(stderr, "Invalid value for Y: {}", args[i]);
+                std::exit(1);
+            }
+
+            if (!parse_int64(args[++i], cfg.YB)) {
                 std::println(stderr, "Invalid value for Y: {}", args[i]);
                 std::exit(1);
             }
         } else if (arg == "-h" || arg == "--help") {
-            std::println("Usage: {} [--x <int>] [--y <int>]", args[0]);
+            std::println("Usage: {} [--x <int> <int>] [--y <int> <int>]", args[0]);
             std::exit(0);
         } else {
-            std::println(stderr, "Unknown argument: {}\nUsage: {} [--x <int>] [--y <int>]", arg, args[0]);
+            std::println(stderr, "Unknown argument: {}\nUsage: {} [--x <int> <int>] [--y <int> <int>]", arg, args[0]);
             std::exit(1);
         }
     }
+
+    std::println("Testing with dimensions x_a: {} y_a: {} x_b: {} y_b: {}", cfg.XA, cfg.YA, cfg.XB, cfg.YB);
     return cfg;
 }
 
@@ -81,31 +95,28 @@ static T* generate_dummy_matrix(const std::initializer_list<const int64_t> shape
 
 // CPU based matmul for verification against the GPU result
 template <typename T>
-static T* matmul(const Tensor<T>& MatA, const Tensor<T>& MatB) {
+static Tensor<float> matmul(const Tensor<T>& MatA, const Tensor<T>& MatB) {
     // verify multiplication requirements
     if (MatA.ndim() != 2 || MatB.ndim() != 2) 
         throw std::runtime_error(
-            "SGEMM::s_matmul_float: expected matrices as input");
+            "Test::matmul: expected matrices as input");
     if (MatA.shape()[1] != MatB.shape()[0]) 
         throw std::runtime_error(
-            "SGEMM::s_matmul_float: invalid dimensions for matrix multiplication");
+            "Test::matmul: invalid dimensions for matrix multiplication");
     if (MatA.device() != Device::CPU || MatB.device() != Device::CPU) 
         throw std::runtime_error(
-            "SGEMM::s_matmul_float: expected matrices on CPU");
+            "Test::matmul: expected matrices on CPU");
 
     const int64_t M = MatA.shape()[0];
     const int64_t N = MatB.shape()[1];
     const int64_t K = MatA.shape()[1];
 
-    std::size_t bytes = M*N*sizeof(T);
-    T* mat = static_cast<T*>(malloc(bytes));
-    if (!mat && bytes > 0)
-        throw std::runtime_error("matmul: matrix space allocation failed");
+    auto mat = Tensor<T>::from_host(static_cast<T*>(calloc(M*N, sizeof(T))), {M, N}).to_host();
     for (std::size_t i = 0; i < M; ++i) {
         for (std::size_t k = 0; k < K; ++k) {
             const T a = MatA.data()[i*K + k];
             for (std::size_t j = 0; j < N; ++j) {
-                mat[i*N + j] += a * MatB.data()[k*N + j];
+                mat.data()[i*N + j] += a * MatB.data()[k*N + j];
             }
         }
     }
