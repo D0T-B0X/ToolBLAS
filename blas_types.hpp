@@ -198,7 +198,7 @@ public:
 
         // change the device type
         this->device_ = Device::GPU;
-        std::move(*this);
+        return std::move(*this);
     }
 
     /**
