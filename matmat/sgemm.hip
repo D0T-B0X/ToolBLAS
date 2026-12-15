@@ -65,7 +65,11 @@ __global__ void sgemm_device(TensorView<T> mat_a, TensorView<T> mat_b, TensorVie
 
         if constexpr (std::is_same_v<T, f32>) {
             const f32* a_ptr = &mat_a.data[a_row * K + a_col];
-            if (a_row < M && a_col + 7 < K && (reinterpret_cast<uintptr_t>(a_ptr) % BLOCK_DIM == 0)) {
+            if (
+                a_row < M && 
+                a_col + 7 < K && 
+                (reinterpret_cast<uintptr_t>(a_ptr) % 16 == 0) /* byte alignment */
+            ) {
                 float4 tmp_a = *reinterpret_cast<const float4*>(&mat_a.data[a_row * K + a_col]);
                 *reinterpret_cast<float4*>(&tile_a[load_a_row][load_a_col]) = tmp_a;
                 tmp_a = *reinterpret_cast<const float4*>(&mat_a.data[a_row * K + a_col + 4]);
@@ -79,7 +83,11 @@ __global__ void sgemm_device(TensorView<T> mat_a, TensorView<T> mat_b, TensorVie
             }
 
             const f32* b_ptr = &mat_b.data[b_row * N + b_col];
-            if (b_row < K && b_col + 7 < N && (reinterpret_cast<uintptr_t>(b_ptr) % BLOCK_DIM == 0)) {
+            if (
+                b_row < K && 
+                b_col + 7 < N &&  
+                (reinterpret_cast<uintptr_t>(b_ptr) % 16 == 0) /* byte alignment */ 
+            ) {
                 float4 tmp_b = *reinterpret_cast<const float4*>(b_ptr);
                 *reinterpret_cast<float4*>(&tile_b[load_b_row][load_b_col]) = tmp_b;
                 tmp_b = *reinterpret_cast<const float4*>(b_ptr + 4);
@@ -182,12 +190,12 @@ template <typename T>
     HIP_CHECK(hipEventCreate(&stop));
 
     // warmup run
-    sgemm_device<<<grid, block>>>(mat_a.view(), mat_b.view(), out.view());
-    sgemm_device<<<grid, block>>>(mat_a.view(), mat_b.view(), out.view());
+    sgemm_device<T><<<grid, block>>>(mat_a.view(), mat_b.view(), out.view());
+    sgemm_device<T><<<grid, block>>>(mat_a.view(), mat_b.view(), out.view());
     HIP_CHECK(hipDeviceSynchronize());
 
     HIP_CHECK(hipEventRecord(start, 0));
-    sgemm_device<<<grid, block>>>(mat_a.view(), mat_b.view(), out.view());
+    sgemm_device<T><<<grid, block>>>(mat_a.view(), mat_b.view(), out.view());
     HIP_CHECK(hipEventRecord(stop, 0));
     HIP_CHECK(hipEventSynchronize(stop));
     f32 elapsed_ms = 0.0f;
@@ -206,7 +214,7 @@ template <typename T>
 #endif
 
 #ifndef BLAS_TIMING
-    sgemm_device<<<grid, block>>>(mat_a.view(), mat_b.view(), out.view());    
+    sgemm_device<T><<<grid, block>>>(mat_a.view(), mat_b.view(), out.view());    
     HIP_CHECK(hipGetLastError());
 #endif
 

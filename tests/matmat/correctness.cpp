@@ -21,6 +21,10 @@ int main(int argc, char* argv[]) {
 
     auto MatA = Tensor<f32>::from_host(data_a, {XA, YA});
     auto MatB = Tensor<f32>::from_host(data_b, {XB, YB});
+
+    std::free(data_a);
+    std::free(data_b);
+
     auto HostMatA = MatA.clone().to_host();
     auto HostMatB = MatB.clone().to_host();
 
@@ -36,7 +40,7 @@ int main(int argc, char* argv[]) {
             f32 a = TestC.data()[index]; f32 b = MatC.data()[index];
             if (std::abs(a - b) > 1e-3f) { // 3 decimal spaces error permitted
                 std::println(
-                    "Test failed :: Correctness :: value mismatch at index [{}][{}]", i, j);
+                    "MatMat::sgemm :: Correctness :: value mismatch at index [{}][{}]", i, j);
                 std::println("CPU value: {} GPU value: {}", a, b);
                 error = true; break; // breaking so all memory is freed properly
             }
@@ -45,10 +49,9 @@ int main(int argc, char* argv[]) {
     }
 
     if (!error)
-        std::println("Test Passed :: Correctness :: all values are equal");
-
-    std::free(data_a);
-    std::free(data_b);
-
+        std::println("MatMat::sgemm :: Correctness :: Test passed");
+    else
+        std::println("MatMat::sgemm :: Correctness :: Test failed");
+    
     return 0;
 }
