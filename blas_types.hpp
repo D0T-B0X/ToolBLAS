@@ -38,6 +38,7 @@ struct TensorView {
     int64_t strides[4];
     int64_t numel;
     int64_t ndim;
+    bool contiguous;
 };
 
 template <typename T> inline constexpr bool unsupported_type = false;
@@ -158,6 +159,7 @@ public:
         TensorView<T> v;
         v.data = this->data_;
         v.numel = this->numel_;
+        v.contiguous = this->contiguous_;
         v.ndim = ndim();
         for (int i = 0; i < 4; ++i) {
             v.shape[i] = this->shape_[i];

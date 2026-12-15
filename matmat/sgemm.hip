@@ -47,8 +47,9 @@ __global__ void sgemm_device(TensorView<T> mat_a, TensorView<T> mat_b, TensorVie
 
     u32 tid = ty * BLOCK_DIM + tx;
 
-    __shared__ T tile_a[128][17];
-    __shared__ T tile_b[16][132];
+    // with padding
+    __shared__ T tile_a[128][BLOCK_DIM + 1];
+    __shared__ T tile_b[BLOCK_DIM][132];
 
     u32 load_a_row = tid / 2; u32 load_a_col = (tid % 2) * 8;
     u32 load_b_row = tid / 16; u32 load_b_col = (tid % 16) * 8;
@@ -58,23 +59,17 @@ __global__ void sgemm_device(TensorView<T> mat_a, TensorView<T> mat_b, TensorVie
     T acc[8][8] = {{}};
     T reg_a[8] = {};
     T reg_b[8] = {};
-    for (u64 i = 0; i < ((K + 15) / 16); ++i) {        
-        u64 a_col = i * 16 + load_a_col;
-        u64 b_row = i * 16 + load_b_row;
+    for (u64 i = 0; i < ((K + BLOCK_DIM - 1) / BLOCK_DIM); ++i) {        
+        u64 a_col = i * BLOCK_DIM + load_a_col;
+        u64 b_row = i * BLOCK_DIM + load_b_row;
 
         if constexpr (std::is_same_v<T, float>) {
             const float* a_ptr = &mat_a.data[a_row * K + a_col];
-            if (a_row < M && a_col + 7 < K && (reinterpret_cast<uintptr_t>(a_ptr) % 16 == 0)) {
+            if (a_row < M && a_col + 7 < K && (reinterpret_cast<uintptr_t>(a_ptr) % BLOCK_DIM == 0)) {
                 float4 tmp_a = *reinterpret_cast<const float4*>(&mat_a.data[a_row * K + a_col]);
-                tile_a[load_a_row][load_a_col + 0] = tmp_a.x;
-                tile_a[load_a_row][load_a_col + 1] = tmp_a.y;
-                tile_a[load_a_row][load_a_col + 2] = tmp_a.z;
-                tile_a[load_a_row][load_a_col + 3] = tmp_a.w;
+                *reinterpret_cast<float4*>(&tile_a[load_a_row][load_a_col]) = tmp_a;
                 tmp_a = *reinterpret_cast<const float4*>(&mat_a.data[a_row * K + a_col + 4]);
-                tile_a[load_a_row][load_a_col + 4] = tmp_a.x;
-                tile_a[load_a_row][load_a_col + 5] = tmp_a.y;
-                tile_a[load_a_row][load_a_col + 6] = tmp_a.z;
-                tile_a[load_a_row][load_a_col + 7] = tmp_a.w;
+                *reinterpret_cast<float4*>(&tile_a[load_a_row][load_a_col + 4]) = tmp_a;
             } else {
                 #pragma unroll
                 for (u32 e = 0; e < 8; ++e) {
@@ -84,7 +79,7 @@ __global__ void sgemm_device(TensorView<T> mat_a, TensorView<T> mat_b, TensorVie
             }
 
             const float* b_ptr = &mat_b.data[b_row * N + b_col];
-            if (b_row < K && b_col + 7 < N && (reinterpret_cast<uintptr_t>(b_ptr) % 16 == 0)) {
+            if (b_row < K && b_col + 7 < N && (reinterpret_cast<uintptr_t>(b_ptr) % BLOCK_DIM == 0)) {
                 float4 tmp_b = *reinterpret_cast<const float4*>(b_ptr);
                 *reinterpret_cast<float4*>(&tile_b[load_b_row][load_b_col]) = tmp_b;
                 tmp_b = *reinterpret_cast<const float4*>(b_ptr + 4);
@@ -107,7 +102,7 @@ __global__ void sgemm_device(TensorView<T> mat_a, TensorView<T> mat_b, TensorVie
         }
         __syncthreads();
 
-        for (u32 k = 0; k < 16; ++k) {
+        for (u32 k = 0; k < BLOCK_DIM; ++k) {
             // read 8 values from lds into the registers
             #pragma unroll
             for (u32 l = 0; l < 8; ++l) {
@@ -132,7 +127,7 @@ __global__ void sgemm_device(TensorView<T> mat_a, TensorView<T> mat_b, TensorVie
         u64 out_col = bx * 128 + tx * 8;
         if constexpr (std::is_same_v<T, float>) {
             const float* c_ptr = &mat_c.data[out_row * N + out_col];
-            if (out_row < M && out_col + 7 < N && (reinterpret_cast<uintptr_t>(c_ptr) % 16 == 0)) {
+            if (out_row < M && out_col + 7 < N && (reinterpret_cast<uintptr_t>(c_ptr) % BLOCK_DIM == 0)) {
                 float4 tmp_c = make_float4(acc[i][0], acc[i][1], acc[i][2], acc[i][3]);
                 *reinterpret_cast<float4*>(&mat_c.data[out_row * N + out_col]) = tmp_c;
                 tmp_c = make_float4(acc[i][4], acc[i][5], acc[i][6], acc[i][7]);
@@ -161,13 +156,13 @@ template <typename T>
     // verify multiplication requirements
     if (mat_a.ndim() != 2 || mat_b.ndim() != 2) 
         throw std::runtime_error(
-            "SGEMM::s_matmul: expected matrices as input");
+            "SGEMM::sgemm: expected matrices as input");
     if (mat_a.shape()[1] != mat_b.shape()[0]) 
         throw std::runtime_error(
-            "SGEMM::s_matmul: invalid dimensions for matrix multiplication");
+            "SGEMM::sgemm: invalid dimensions for matrix multiplication");
     if (mat_a.device() != Device::GPU || mat_b.device() != Device::GPU) 
         throw std::runtime_error(
-            "SGEMM::s_matmul: expected matrices on GPU");
+            "SGEMM::sgemm: expected matrices on GPU");
 
     // output tensor dimensions
     const i64 M = mat_a.shape()[0];
@@ -187,12 +182,12 @@ template <typename T>
     HIP_CHECK(hipEventCreate(&stop));
 
     // warmup run
-    s_matmul_device<<<grid, block>>>(mat_a.view(), mat_b.view(), out.view());
-    s_matmul_device<<<grid, block>>>(mat_a.view(), mat_b.view(), out.view());
+    sgemm_device<<<grid, block>>>(mat_a.view(), mat_b.view(), out.view());
+    sgemm_device<<<grid, block>>>(mat_a.view(), mat_b.view(), out.view());
     HIP_CHECK(hipDeviceSynchronize());
 
     HIP_CHECK(hipEventRecord(start, 0));
-    s_matmul_device<<<grid, block>>>(mat_a.view(), mat_b.view(), out.view());
+    sgemm_device<<<grid, block>>>(mat_a.view(), mat_b.view(), out.view());
     HIP_CHECK(hipEventRecord(stop, 0));
     HIP_CHECK(hipEventSynchronize(stop));
     float elapsed_ms = 0.0f;
@@ -206,8 +201,8 @@ template <typename T>
     std::size_t ops = M*N*K*2;
     double throughput = ops / static_cast<double>(elapsed_ms * 0.001);
 
-    std::println("SGEMM::s_matmul :: Timing Debug :: Kernel time: {}ms", elapsed_ms);
-    std::println("SGEMM::s_matmul :: Timing Debug :: Final throughout: {} TFLOPS", throughput / 1e12);
+    std::println("SGEMM::sgemm :: Timing Debug :: Kernel time: {}ms", elapsed_ms);
+    std::println("SGEMM::sgemm :: Timing Debug :: Final throughout: {} TFLOPS", throughput / 1e12);
 #endif
 
 #ifndef SGEMM_TIMING
@@ -246,10 +241,10 @@ Tensor<T> rocblas_matmul(const Tensor<T>& MatA, const Tensor<T>& MatB) {
     float elapsed_ms = 0.0f;
     HIP_CHECK(hipEventElapsedTime(&elapsed_ms, start, stop));
 
-    std::println("SGEMM::s_matmul :: Timing Debug :: rocBLAS time: {}ms", elapsed_ms);
+    std::println("SGEMM::sgemm :: Timing Debug :: rocBLAS time: {}ms", elapsed_ms);
     std::size_t ops = M*K*N*2;
     double throughput = ops / static_cast<double>(elapsed_ms * 0.001);
-    std::println("SGEMM::s_matmul :: Timing Debug :: Final throughout: {} TFLOPS", throughput / 1e12);
+    std::println("SGEMM::sgemm :: Timing Debug :: Final throughout: {} TFLOPS", throughput / 1e12);
 
     rocblas_destroy_handle(handle);
     return MatC;
