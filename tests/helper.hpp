@@ -31,39 +31,44 @@ static Config parse_args(int argc, char* argv[]) {
     Config cfg;
     std::span<char*> args(argv, static_cast<std::size_t>(argc));
 
+    std::print("Testing for dimensions: ");
     for (std::size_t i = 1; i < args.size(); ++i) {
         std::string_view arg = args[i];
 
-        if ((arg == "-x" || arg == "--x") && i + 2 < args.size()) {
+        if ((arg == "-xa" || arg == "--xa") && i + 1 < args.size()) {
             if (!parse_int64(args[++i], cfg.XA)) {
-                std::println(stderr, "Invalid value for X: {}", args[i]);
+                std::println(stderr, "Invalid value for XA: {}", args[i]);
                 std::exit(1);
             }
-
-            if (!parse_int64(args[++i], cfg.XB)) {
-                std::println(stderr, "Invalid value for X: {}", args[i]);
-                std::exit(1);
-            }
-        } else if ((arg == "-y" || arg == "--y") && i + 1 < args.size()) {
+            std::print("x_a: {} ", cfg.XA);
+        } else if ((arg == "-ya" || arg == "--ya") && i + 1 < args.size()) {
             if (!parse_int64(args[++i], cfg.YA)) {
-                std::println(stderr, "Invalid value for Y: {}", args[i]);
+                std::println(stderr, "Invalid value for YA: {}", args[i]);
                 std::exit(1);
             }
-
+            std::print("y_a: {} ", cfg.YA);
+        } else if ((arg == "-xb" || arg == "--xb") && i + 1 < args.size()) {
+            if (!parse_int64(args[++i], cfg.XB)) {
+                std::println(stderr, "Invalid value for XB: {}", args[i]);
+                std::exit(1);
+            }
+            std::print("x_b: {} ", cfg.XB);
+        } else if ((arg == "-yb" || arg == "--yb") && i + 1 < args.size()) {
             if (!parse_int64(args[++i], cfg.YB)) {
-                std::println(stderr, "Invalid value for Y: {}", args[i]);
+                std::println(stderr, "Invalid value for YB: {}", args[i]);
                 std::exit(1);
             }
+            std::print("y_b: {} ", cfg.YB);
         } else if (arg == "-h" || arg == "--help") {
             std::println("Usage: {} [--x <int> <int>] [--y <int> <int>]", args[0]);
             std::exit(0);
         } else {
-            std::println(stderr, "Unknown argument: {}\nUsage: {} [--x <int> <int>] [--y <int> <int>]", arg, args[0]);
+            std::println(stderr, "Unknown argument: {}\nUsage: {} [--xa <int>] [--ya <int>] [--xb <int>] [--yb <int>]", arg, args[0]);
             std::exit(1);
         }
     }
 
-    std::println("Testing with dimensions x_a: {} y_a: {} x_b: {} y_b: {}", cfg.XA, cfg.YA, cfg.XB, cfg.YB);
+    std::println("");
     return cfg;
 }
 
@@ -122,6 +127,38 @@ static Tensor<f32> matmul(const Tensor<T>& MatA, const Tensor<T>& MatB) {
     }
 
     return mat;
+}
+
+// computes the correct value for all axpy positions
+template <typename Ty, typename Tx, typename Ta>
+static void axpy(const i64 size,
+                Tensor<Ty>& y, const u32 inc_y, const u32 stride_y,
+                Tensor<Tx>& x, const u32 inc_x, const u32 stride_x,
+                const Ta a, const u32 batch_count) 
+{
+    i64 access_y = batch_count * static_cast<i64>(stride_y);
+    i64 access_x = batch_count * static_cast<i64>(stride_x);
+    if (access_y >= y.numel() || access_x >= x.numel())
+        throw std::runtime_error(
+            "Test::axpy: input size overflows tensor length");
+    if (y.ndim() > 2 || x.ndim() > 2) 
+        throw std::runtime_error(
+            "Test::axpy: expected vectors or matrices as input");
+    if (y.strides()[0] * inc_y >= size || x.strides()[0] * inc_x >= size)
+        throw std::runtime_error(
+            "Test::axpy: input size overflows tensor length");
+    if (y.device() != Device::CPU || x.device() != Device::CPU)
+        throw std::logic_error(
+            "Test::axpy: expected CPU tensors");
+
+    for (u32 b = 0; b < batch_count; ++b) {        
+        for (i64 i = 0; i < size; ++i) {
+            i64 idx_y = (b * stride_y) + (i * inc_y);
+            i64 idx_x = (b * stride_x) + (i * inc_x);
+
+            y.data()[idx_y] += static_cast<Ty>(a * x.data()[idx_x]);
+        }
+    }
 }
 
 // read data from given files and pass the pointer
