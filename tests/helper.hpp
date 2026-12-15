@@ -22,7 +22,7 @@ struct Config {
     i64 YB = 128;
 };
 
-static bool parse_int64(std::string_view str, int64_t& out) {
+static bool parse_int64(std::string_view str, i64& out) {
     auto [ptr, ec] = std::from_chars(str.data(), str.data() + str.size(), out);
     return ec == std::errc{} && ptr == str.data() + str.size() && out > 0;
 }
@@ -69,8 +69,8 @@ static Config parse_args(int argc, char* argv[]) {
 
 // generate a random floats matrix for a given shape
 template <typename T>
-static T* generate_dummy_matrix(const std::initializer_list<const int64_t> shape) {
-    auto sh = std::span<const int64_t>(shape.begin(), shape.end());
+static T* generate_dummy_matrix(const std::initializer_list<const i64> shape) {
+    auto sh = std::span<const i64>(shape.begin(), shape.end());
     if (sh.size() != 2) 
         throw std::logic_error("generate_dummy_matrix: input shape must be for a matrix");
     if (sh[0] < 0 || sh[1] < 0)
@@ -78,7 +78,7 @@ static T* generate_dummy_matrix(const std::initializer_list<const int64_t> shape
 
     std::random_device rd;
     std::mt19937 gen(rd());
-    std::uniform_real_distribution<float> dist(-1.0f, 1.0f);
+    std::uniform_real_distribution<f32> dist(-1.0f, 1.0f);
 
     std::size_t bytes = sh[0]*sh[1]*sizeof(T);
     T* mat = static_cast<T*>(malloc(bytes));
@@ -95,7 +95,7 @@ static T* generate_dummy_matrix(const std::initializer_list<const int64_t> shape
 
 // CPU based matmul for verification against the GPU result
 template <typename T>
-static Tensor<float> matmul(const Tensor<T>& MatA, const Tensor<T>& MatB) {
+static Tensor<f32> matmul(const Tensor<T>& MatA, const Tensor<T>& MatB) {
     // verify multiplication requirements
     if (MatA.ndim() != 2 || MatB.ndim() != 2) 
         throw std::runtime_error(
@@ -107,9 +107,9 @@ static Tensor<float> matmul(const Tensor<T>& MatA, const Tensor<T>& MatB) {
         throw std::runtime_error(
             "Test::matmul: expected matrices on CPU");
 
-    const int64_t M = MatA.shape()[0];
-    const int64_t N = MatB.shape()[1];
-    const int64_t K = MatA.shape()[1];
+    const i64 M = MatA.shape()[0];
+    const i64 N = MatB.shape()[1];
+    const i64 K = MatA.shape()[1];
 
     auto mat = Tensor<T>::from_host(static_cast<T*>(calloc(M*N, sizeof(T))), {M, N}).to_host();
     for (std::size_t i = 0; i < M; ++i) {
@@ -126,9 +126,9 @@ static Tensor<float> matmul(const Tensor<T>& MatA, const Tensor<T>& MatB) {
 
 // read data from given files and pass the pointer
 template <typename T>
-static T* read_data(std::string_view filename, std::initializer_list<const int64_t> shape) {
+static T* read_data(std::string_view filename, std::initializer_list<const i64> shape) {
     static_assert(std::is_trivially_copyable_v<T>, "T must be trivially copyable");
-    std::span<const int64_t> sh(shape.begin(), shape.end());
+    std::span<const i64> sh(shape.begin(), shape.end());
 
     std::size_t count = 1;
     for (int i = 0; i < sh.size(); ++i) {

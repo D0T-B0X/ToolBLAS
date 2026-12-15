@@ -5,8 +5,8 @@
  * 
  */
 
-#include "../sgemm/sgemm.hpp"
-#include "helper.hpp"
+#include "../../matmat/sgemm.hpp"
+#include "../helper.hpp"
 
 #include <print>
 #include <cmath>
@@ -16,24 +16,24 @@ using namespace toolBLAS;
 int main(int argc, char* argv[]) {
     auto [XA, YA, XB, YB] = Test::parse_args(argc, argv);
 
-    auto data_a = Test::read_data<float>("tests/float_dummy_a.bin", {XA, YA});
-    auto data_b = Test::read_data<float>("tests/float_dummy_b.bin", {XB, YB});
+    auto data_a = Test::read_data<f32>("tests/float_dummy_a.bin", {XA, YA});
+    auto data_b = Test::read_data<f32>("tests/float_dummy_b.bin", {XB, YB});
 
-    auto MatA = Tensor<float>::from_host(data_a, {XA, YA});
-    auto MatB = Tensor<float>::from_host(data_b, {XB, YB});
+    auto MatA = Tensor<f32>::from_host(data_a, {XA, YA});
+    auto MatB = Tensor<f32>::from_host(data_b, {XB, YB});
     auto HostMatA = MatA.clone().to_host();
     auto HostMatB = MatB.clone().to_host();
 
-    auto TestC = Test::matmul<float>(HostMatA, HostMatB);
-    auto MatC = SGEMM::sgemm(MatA, MatB).to_host();
+    auto TestC = Test::matmul<f32>(HostMatA, HostMatB);
+    auto MatC = MatMat::sgemm(MatA, MatB).to_host();
 
     // value verification
     bool error = false;
-    for (int64_t i = 0; i < YB; ++i) {
+    for (i64 i = 0; i < YB; ++i) {
         error = false;
-        for (int64_t j = 0; j < XA; ++j) {
+        for (i64 j = 0; j < XA; ++j) {
             std::size_t index = i*XA + j;
-            float a = TestC.data()[index]; float b = MatC.data()[index];
+            f32 a = TestC.data()[index]; f32 b = MatC.data()[index];
             if (std::abs(a - b) > 1e-3f) { // 3 decimal spaces error permitted
                 std::println(
                     "Test failed :: Correctness :: value mismatch at index [{}][{}]", i, j);

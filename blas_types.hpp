@@ -2,14 +2,15 @@
 
 #include <initializer_list>
 #include <stdexcept>
+#include <stdfloat>
 #include <cstdint>
 #include <cstdlib>
 #include <cstring>
 #include <cstdio>
 #include <vector>
-#include <span>
 
 #include <hip/hip_runtime.h>
+#include <hip/hip_fp16.h>
 
 #define HIP_CHECK(cmd)                                                                                      \
     do {                                                                                                    \
@@ -23,31 +24,43 @@
 namespace toolBLAS 
 {
 
-using u64 = uint64_t;
-using u32 = uint64_t;
-using i64 = int64_t;
-using i32 = int32_t;
+// --- Common data types ---
+using u8 = std::uint8_t;
+using u16 = std::uint16_t;
+using u32 = std::uint32_t;
+using u64 = std::uint64_t;
 
-enum class DType : uint8_t { F32 = 0, F64 = 1, U32 = 2, U64 = 3 };
-enum class Device : uint8_t { CPU, GPU };
+using usize = std::size_t;
+
+using i32 = std::int32_t;
+using i64 = std::int64_t;
+
+using f16 = __half;
+using f32 = float;
+using f64 = double;
+// verify type signatures
+static_assert(sizeof(f16) == 2 && sizeof(f32) == 4 & sizeof(f64) == 8);
+
+enum class DType : u8 { F32 = 0, F64 = 1, U32 = 2, U64 = 3 };
+enum class Device : u8 { CPU, GPU };
 
 template <typename T>
 struct TensorView {
     T* data;
-    int64_t shape[4];
-    int64_t strides[4];
-    int64_t numel;
-    int64_t ndim;
+    i64 shape[4];
+    i64 strides[4];
+    i64 numel;
+    i64 ndim;
     bool contiguous;
 };
 
 template <typename T> inline constexpr bool unsupported_type = false;
 template <typename T> struct dtype_of { static_assert(unsupported_type<T>, "unsupported type"); };
 // supported dtypes  
-template<> struct dtype_of<float> { static constexpr DType value = DType::F32; };
-template<> struct dtype_of<double> { static constexpr DType value = DType::F64; };
-template<> struct dtype_of<uint32_t> { static constexpr DType value = DType::U32; };
-template<> struct dtype_of<uint64_t> { static constexpr DType value = DType::U64; };
+template<> struct dtype_of<f32> { static constexpr DType value = DType::F32; };
+template<> struct dtype_of<f64> { static constexpr DType value = DType::F64; };
+template<> struct dtype_of<u32> { static constexpr DType value = DType::U32; };
+template<> struct dtype_of<u64> { static constexpr DType value = DType::U64; };
 
 template <typename T>
 class Tensor {
@@ -65,15 +78,15 @@ public:
      * @param device the devive the tensor will live on
      * @return Tensor 
      */
-    [[ nodiscard ]] static Tensor empty(std::span<const int64_t> shape, Device device)
+    [[ nodiscard ]] static Tensor empty(std::span<const i64> shape, Device device)
     {
-        std::vector<int64_t> dims(shape.begin(), shape.end());
+        std::vector<i64> dims(shape.begin(), shape.end());
         // size cannot be negative
         for (auto d : dims) 
             if (d < 0) throw std::invalid_argument("Tensor::empty: negative dimensions are invalid");
 
-        int64_t numel = product(dims); // number of elements
-        std::size_t bytes = static_cast<std::size_t>(numel) * sizeof(T);
+        i64 numel = product(dims); // number of elements
+        usize bytes = static_cast<usize>(numel) * sizeof(T);
 
         T* ptr = nullptr;
         switch (device) {
@@ -88,9 +101,9 @@ public:
                 throw std::logic_error("Tensor::empty: Unhandled device");
         }
 
-        std::vector<int64_t> strides(dims.size());
-        int64_t s = 1;
-        for (int64_t i = static_cast<int64_t>(dims.size()) - 1; i >= 0; --i) {
+        std::vector<i64> strides(dims.size());
+        i64 s = 1;
+        for (i64 i = static_cast<i64>(dims.size()) - 1; i >= 0; --i) {
             strides[i] = s;
             s *= dims[i];
         }
@@ -112,8 +125,8 @@ public:
      * @param device the devive the tensor will live on
      * @return Tensor 
      */    
-    [[ nodiscard ]] static Tensor empty(std::initializer_list<const int64_t> shape, Device device) {
-        return empty(std::span<const int64_t>(shape.begin(), shape.end()), device);
+    [[ nodiscard ]] static Tensor empty(std::initializer_list<const i64> shape, Device device) {
+        return empty(std::span<const i64>(shape.begin(), shape.end()), device);
     } 
 
     /**
@@ -123,14 +136,14 @@ public:
      * @param shape dimensions of the tensor
      * @return Tensor 
      */
-    [[ nodiscard ]] static Tensor from_host(const T* src, std::span<const int64_t> shape) {
+    [[ nodiscard ]] static Tensor from_host(const T* src, std::span<const i64> shape) {
 
         // create an empty tensor and copy the data over
         Tensor out = Tensor::empty(shape, Device::GPU);
         HIP_CHECK(hipMemcpy(
             out.data_,
             src,
-            sizeof(T) * static_cast<std::size_t>(out.numel_),
+            sizeof(T) * static_cast<usize>(out.numel_),
             hipMemcpyHostToDevice
         ));
 
@@ -144,7 +157,7 @@ public:
      * @param shape dimensions of the tensor
      * @return Tensor 
      */
-    [[ nodiscard ]] static Tensor from_host(const T* src, std::initializer_list<const int64_t> shape) {
+    [[ nodiscard ]] static Tensor from_host(const T* src, std::initializer_list<const i64> shape) {
         return from_host(src, std::span(shape.begin(), shape.end()));
     }
 
@@ -181,7 +194,7 @@ public:
                                         "Use clone() to copy the tensor first");
         }
         
-        std::size_t bytes = sizeof(T) * this->numel_;
+        usize bytes = sizeof(T) * this->numel_;
         // allocate memory for the tensor
         T* ptr = nullptr;
         HIP_CHECK(hipMalloc(reinterpret_cast<void**>(&ptr), bytes));
@@ -216,7 +229,7 @@ public:
                                         "Use clone() to copy the tensor first");
         }
 
-        std::size_t bytes = sizeof(T) * this->numel_;
+        usize bytes = sizeof(T) * this->numel_;
         T* ptr = static_cast<T*>(std::malloc(bytes));
         if (!ptr && bytes > 0) throw std::bad_alloc();
 
@@ -241,8 +254,8 @@ public:
      * @param d1 
      * @return Tensor 
      */
-    [[ nodiscard ]] Tensor transpose(int64_t d0, int64_t d1) const {
-        const int64_t nd = ndim();
+    [[ nodiscard ]] Tensor transpose(i64 d0, i64 d1) const {
+        const i64 nd = ndim();
         if (d0 < 0 || d0 >= nd || d1 < 0 || d1 >= nd) 
             throw std::out_of_range("Tensor::transpose: dimensions are out of range");
 
@@ -251,8 +264,8 @@ public:
                             this->device_, /* ownded */ false, this->contiguous_);
         }
 
-        std::vector<int64_t> shape(this->shape_);
-        std::vector<int64_t> strides(this->strides_);
+        std::vector<i64> shape(this->shape_);
+        std::vector<i64> strides(this->strides_);
         std::swap(shape[d0], shape[d1]);
         std::swap(strides[d0], strides[d1]);
 
@@ -273,7 +286,7 @@ public:
      * @return Tensor 
      */
     [[ nodiscard ]] Tensor clone() const {
-        std::size_t bytes = sizeof(T) * this->numel_;
+        usize bytes = sizeof(T) * this->numel_;
 
         // allocate space and copy the data
         T* ptr;
@@ -307,11 +320,11 @@ public:
     T*                          data()                { return this->data_; }
     const T*                    data()          const { return this->data_; }
 
-    const std::vector<int64_t>& shape()         const { return this->shape_; }
-    const std::vector<int64_t>& strides()       const { return this->strides_; } // stored as row-major
+    const std::vector<i64>& shape()         const { return this->shape_; }
+    const std::vector<i64>& strides()       const { return this->strides_; } // stored as row-major
 
-    int64_t                     numel()         const { return this->numel_; }
-    int64_t                     ndim()          const { return static_cast<int64_t>(this->shape_.size()); }
+    i64                     numel()         const { return this->numel_; }
+    i64                     ndim()          const { return static_cast<i64>(this->shape_.size()); }
 
     static constexpr DType      dtype()               { return dtype_of<T>::value; }
     Device                      device()        const { return this->device_; }
@@ -363,8 +376,8 @@ public:
     Tensor& operator=(const Tensor&) = delete;
 
 private:
-    Tensor(T* data, std::vector<int64_t> shape, 
-           std::vector<int64_t> strides, Device device, 
+    Tensor(T* data, std::vector<i64> shape, 
+           std::vector<i64> strides, Device device, 
            bool owned, bool contiguous) 
       :  data_(data), shape_(std::move(shape)), strides_(std::move(strides)),
          device_(device), owned_(owned), contiguous_(contiguous) 
@@ -383,23 +396,23 @@ private:
 
     // Tensor members
     T*                      data_;
-    std::vector<int64_t>    shape_;
-    std::vector<int64_t>    strides_;
-    int64_t                 numel_;
+    std::vector<i64>    shape_;
+    std::vector<i64>    strides_;
+    i64                 numel_;
     Device                  device_;
     bool                    owned_;
     bool                    contiguous_;
 
     // helper to evaluate _numel
-    [[ nodiscard ]] static int64_t product(std::span<const int64_t> v) {
-        int64_t p = 1; for (auto d : v) p*= d; return p;
+    [[ nodiscard ]] static i64 product(std::span<const i64> v) {
+        i64 p = 1; for (auto d : v) p*= d; return p;
     } 
 
     // helper to evaluate a tensor's order
-    [[ nodiscard ]] static bool is_row_major(std::span<const int64_t> shape, 
-                                            std::span<const int64_t> strides) {
-        int64_t expect = 1;
-        for (int64_t i = static_cast<int64_t>(shape.size()) - 1; i >= 0; --i) {
+    [[ nodiscard ]] static bool is_row_major(std::span<const i64> shape, 
+                                            std::span<const i64> strides) {
+        i64 expect = 1;
+        for (i64 i = static_cast<i64>(shape.size()) - 1; i >= 0; --i) {
             if (strides[i] != expect) return false;
             expect *= shape[i];
         }

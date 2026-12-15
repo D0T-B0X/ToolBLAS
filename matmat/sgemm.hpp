@@ -3,7 +3,7 @@
 namespace toolBLAS
 {
 
-namespace SGEMM
+namespace MatMat
 {
 
 /**
@@ -17,10 +17,10 @@ namespace SGEMM
 template <typename T>
 Tensor<T> sgemm(const Tensor<T>& mat_a, const Tensor<T>& mat_b);
 
-#ifdef SGEMM_TIMING
+#ifdef BLAS_TIMING
 template <typename T>
 Tensor<T> rocblas_matmul(const Tensor<T>& MatA, const Tensor<T>& MatB);
 #endif
 
-} // namespace SGEMM
+} // namespace MatMat
 } // namespace toolBLAS

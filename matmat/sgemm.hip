@@ -12,14 +12,14 @@
 #include <stdexcept>
 #include <cstdint>
 
-#ifdef SGEMM_TIMING
+#ifdef BLAS_TIMING
 #include <print>
 #endif
 
 namespace toolBLAS
 {
 
-namespace SGEMM 
+namespace MatMat 
 {
 
 static constexpr inline size_t BLOCK_DIM = 16;
@@ -63,8 +63,8 @@ __global__ void sgemm_device(TensorView<T> mat_a, TensorView<T> mat_b, TensorVie
         u64 a_col = i * BLOCK_DIM + load_a_col;
         u64 b_row = i * BLOCK_DIM + load_b_row;
 
-        if constexpr (std::is_same_v<T, float>) {
-            const float* a_ptr = &mat_a.data[a_row * K + a_col];
+        if constexpr (std::is_same_v<T, f32>) {
+            const f32* a_ptr = &mat_a.data[a_row * K + a_col];
             if (a_row < M && a_col + 7 < K && (reinterpret_cast<uintptr_t>(a_ptr) % BLOCK_DIM == 0)) {
                 float4 tmp_a = *reinterpret_cast<const float4*>(&mat_a.data[a_row * K + a_col]);
                 *reinterpret_cast<float4*>(&tile_a[load_a_row][load_a_col]) = tmp_a;
@@ -78,7 +78,7 @@ __global__ void sgemm_device(TensorView<T> mat_a, TensorView<T> mat_b, TensorVie
                 }
             }
 
-            const float* b_ptr = &mat_b.data[b_row * N + b_col];
+            const f32* b_ptr = &mat_b.data[b_row * N + b_col];
             if (b_row < K && b_col + 7 < N && (reinterpret_cast<uintptr_t>(b_ptr) % BLOCK_DIM == 0)) {
                 float4 tmp_b = *reinterpret_cast<const float4*>(b_ptr);
                 *reinterpret_cast<float4*>(&tile_b[load_b_row][load_b_col]) = tmp_b;
@@ -125,8 +125,8 @@ __global__ void sgemm_device(TensorView<T> mat_a, TensorView<T> mat_b, TensorVie
     for (u32 i = 0; i < 8; ++i) {
         u64 out_row = by * 128 + ty * 8 + i;
         u64 out_col = bx * 128 + tx * 8;
-        if constexpr (std::is_same_v<T, float>) {
-            const float* c_ptr = &mat_c.data[out_row * N + out_col];
+        if constexpr (std::is_same_v<T, f32>) {
+            const f32* c_ptr = &mat_c.data[out_row * N + out_col];
             if (out_row < M && out_col + 7 < N && (reinterpret_cast<uintptr_t>(c_ptr) % BLOCK_DIM == 0)) {
                 float4 tmp_c = make_float4(acc[i][0], acc[i][1], acc[i][2], acc[i][3]);
                 *reinterpret_cast<float4*>(&mat_c.data[out_row * N + out_col]) = tmp_c;
@@ -156,13 +156,13 @@ template <typename T>
     // verify multiplication requirements
     if (mat_a.ndim() != 2 || mat_b.ndim() != 2) 
         throw std::runtime_error(
-            "SGEMM::sgemm: expected matrices as input");
+            "MatMat::sgemm: expected matrices as input");
     if (mat_a.shape()[1] != mat_b.shape()[0]) 
         throw std::runtime_error(
-            "SGEMM::sgemm: invalid dimensions for matrix multiplication");
+            "MatMat::sgemm: invalid dimensions for matrix multiplication");
     if (mat_a.device() != Device::GPU || mat_b.device() != Device::GPU) 
         throw std::runtime_error(
-            "SGEMM::sgemm: expected matrices on GPU");
+            "MatMat::sgemm: expected matrices on GPU");
 
     // output tensor dimensions
     const i64 M = mat_a.shape()[0];
@@ -176,7 +176,7 @@ template <typename T>
     dim3 block(16, 16);
     dim3 grid(ceil_div(N, 128), ceil_div(M, 128));
 
-#ifdef SGEMM_TIMING
+#ifdef BLAS_TIMING
     hipEvent_t start, stop;
     HIP_CHECK(hipEventCreate(&start));
     HIP_CHECK(hipEventCreate(&stop));
@@ -190,7 +190,7 @@ template <typename T>
     sgemm_device<<<grid, block>>>(mat_a.view(), mat_b.view(), out.view());
     HIP_CHECK(hipEventRecord(stop, 0));
     HIP_CHECK(hipEventSynchronize(stop));
-    float elapsed_ms = 0.0f;
+    f32 elapsed_ms = 0.0f;
     HIP_CHECK(hipEventElapsedTime(&elapsed_ms, start, stop));
 
     HIP_CHECK(hipEventDestroy(start));
@@ -199,13 +199,13 @@ template <typename T>
 
     const i64 K = mat_a.shape()[1];
     std::size_t ops = M*N*K*2;
-    double throughput = ops / static_cast<double>(elapsed_ms * 0.001);
+    f64 throughput = ops / static_cast<f64>(elapsed_ms * 0.001);
 
-    std::println("SGEMM::sgemm :: Timing Debug :: Kernel time: {}ms", elapsed_ms);
-    std::println("SGEMM::sgemm :: Timing Debug :: Final throughout: {} TFLOPS", throughput / 1e12);
+    std::println("MatMat::sgemm :: Timing Debug :: Kernel time: {}ms", elapsed_ms);
+    std::println("MatMat::sgemm :: Timing Debug :: Final throughout: {} TFLOPS", throughput / 1e12);
 #endif
 
-#ifndef SGEMM_TIMING
+#ifndef BLAS_TIMING
     sgemm_device<<<grid, block>>>(mat_a.view(), mat_b.view(), out.view());    
     HIP_CHECK(hipGetLastError());
 #endif
@@ -213,14 +213,14 @@ template <typename T>
     return out;
 }
 
-#ifdef SGEMM_TIMING
+#ifdef BLAS_TIMING
 template <typename T>
 Tensor<T> rocblas_matmul(const Tensor<T>& MatA, const Tensor<T>& MatB) {
     rocblas_handle handle;
     rocblas_create_handle(&handle);
 
-    const float alpha = 1.0f;
-    const float beta = 0.0f;
+    const f32 alpha = 1.0f;
+    const f32 beta = 0.0f;
 
     i64 M = MatA.shape()[0];
     i64 N = MatB.shape()[1];
@@ -238,23 +238,24 @@ Tensor<T> rocblas_matmul(const Tensor<T>& MatA, const Tensor<T>& MatB) {
     rocblas_sgemm(handle, rocblas_operation_none, rocblas_operation_none, N, M, K, &alpha, MatB.data(), N, MatA.data(), K, &beta, MatC.data(), N);
     HIP_CHECK(hipEventRecord(stop, 0));
     HIP_CHECK(hipEventSynchronize(stop));
-    float elapsed_ms = 0.0f;
+    f32 elapsed_ms = 0.0f;
     HIP_CHECK(hipEventElapsedTime(&elapsed_ms, start, stop));
 
-    std::println("SGEMM::sgemm :: Timing Debug :: rocBLAS time: {}ms", elapsed_ms);
+    std::println("MatMat::sgemm :: Timing Debug :: rocBLAS time: {}ms", elapsed_ms);
     std::size_t ops = M*K*N*2;
-    double throughput = ops / static_cast<double>(elapsed_ms * 0.001);
-    std::println("SGEMM::sgemm :: Timing Debug :: Final throughout: {} TFLOPS", throughput / 1e12);
+    f64 throughput = ops / static_cast<f64>(elapsed_ms * 0.001);
+    std::println("MatMat::sgemm :: Timing Debug :: Final throughout: {} TFLOPS", throughput / 1e12);
 
     rocblas_destroy_handle(handle);
     return MatC;
 }
 
-template Tensor<float> rocblas_matmul(const Tensor<float>&, const Tensor<float>&);
+template Tensor<f32> rocblas_matmul(const Tensor<f32>&, const Tensor<f32>&);
 #endif
 
-template Tensor<float> sgemm(const Tensor<float>&, const Tensor<float>&);
-template Tensor<double> sgemm(const Tensor<double>&, const Tensor<double>&);
+template Tensor<f16> sgemm(const Tensor<f16>&, const Tensor<f16>&);
+template Tensor<f32> sgemm(const Tensor<f32>&, const Tensor<f32>&);
+template Tensor<f64> sgemm(const Tensor<f64>&, const Tensor<f64>&);
 
-} // namespace SGEMM
+} // namespace MatMat
 } // namespace toolBLAS
