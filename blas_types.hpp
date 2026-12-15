@@ -8,6 +8,7 @@
 #include <cstring>
 #include <cstdio>
 #include <vector>
+#include <span>
 
 #include <hip/hip_runtime.h>
 #include <hip/hip_fp16.h>
@@ -39,7 +40,7 @@ using f16 = __half;
 using f32 = float;
 using f64 = double;
 // verify type signatures
-static_assert(sizeof(f16) == 2 && sizeof(f32) == 4 & sizeof(f64) == 8);
+static_assert(sizeof(f16) == 2 && sizeof(f32) == 4 && sizeof(f64) == 8);
 
 enum class DType : u8 { F32 = 0, F64 = 1, U32 = 2, U64 = 3 };
 enum class Device : u8 { CPU, GPU };
@@ -221,7 +222,7 @@ public:
      * 
      * @return Tensor 
      */
-    [[ nodiscard ]] Tensor to_host() {
+    [[ nodiscard ]] Tensor<T> to_host() {
         // tensor is already on the host
         if (this->device_ == Device::CPU) return std::move(*this);
         if (!this->owned_) {
@@ -358,8 +359,8 @@ public:
     
     Tensor& operator=(Tensor&& src) noexcept {
         if (this == &src) return *this;
-        if (data_ && owned_) {
-            if (device_ == Device::GPU) hipFree(this->data_);
+        if (this->data_ && this->owned_) {
+            if (this->device_ == Device::GPU) (void)hipFree(this->data_);
             else                        std::free(this->data_);
         }
 
