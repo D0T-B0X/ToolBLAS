@@ -45,10 +45,11 @@ __global__ void axpy_device(
     const u32 batch_count
 ) {
     i64 gid = blockIdx.x * blockDim.x + threadIdx.x;
+    i64 bid = gid / size; // batch id
 
-    for (u32 b = 0; b < batch_count; ++b) {
-        u64 idx_y = (b * stride_y) + (gid * inc_y);
-        u64 idx_x = (b * stride_x) + (gid * inc_x);
+    if (bid < batch_count) {
+        u64 idx_y = (bid * stride_y) + (gid * inc_y);
+        u64 idx_x = (bid * stride_x) + (gid * inc_x);
         
         if (gid < size) 
             y.data[idx_y] += static_cast<Ty>(a * x.data[idx_x]);
@@ -88,7 +89,7 @@ void axpy(
     // lightweight vector addition can be easily   
     // accomodated by 1024 threads in one block
     dim3 block_dim(1024);
-    dim3 grid_dim(ceil_div(size, 1024));
+    dim3 grid_dim(ceil_div(size * batch_count, 1024));
 
 #ifdef BLAS_TIMING
     hipEvent_t start, stop;
