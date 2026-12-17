@@ -1,7 +1,9 @@
 #include "../../vecvec/axpy.hpp"
+#include "../../vecvec/copy.hpp"
 #include "../helper.hpp"
 
 #include <cmath>
+#include <hip/hip_runtime.h>
 
 int main(int argc, char* argv[]) {
     auto [xa, ya, xb, yb] = Test::parse_args(argc, argv);
@@ -10,14 +12,14 @@ int main(int argc, char* argv[]) {
     auto data_b = Test::read_data<f32>("tests/float_dummy_b.bin", {xb, yb});
 
     auto VecY = Tensor<f32>::from_host(data_a, {xa, ya});
-    auto VecX = Tensor<f32>::from_host(data_b, {xb, yb});
+    const auto VecX = Tensor<f32>::from_host(data_b, {xb, yb});
 
     // not needed anymore
     std::free(data_a);
     std::free(data_b);
 
     auto HostVecY = VecY.clone().to_host();
-    auto HostVecX = VecX.clone().to_host();
+    const auto HostVecX = VecX.clone().to_host();
 
     // GPU results
     VecVec::axpy<f32, f32, f32>(VecY.shape()[0], 
@@ -47,5 +49,30 @@ int main(int argc, char* argv[]) {
         std::println("VecVec::axpy :: Correctness :: test passed");
     else
         std::println("VecVec::axpy :: Correctness :: test failed");
+
+    VecY = VecY.to_device();
+    VecVec::copy<f32, f32>(VecY.shape()[0], 
+    VecY, 1, static_cast<u32>(VecY.strides()[0]), 
+    VecX, 1, static_cast<u32>(VecX.strides()[0]), yb);
+    VecY = VecY.to_host();
+
+    error = false;
+    for (i64 bid = 0; bid < yb; ++bid) {
+        for (i64 i = 0; i < VecY.shape()[0]; ++i) {
+            auto a = VecY.data()[bid * VecY.strides()[0] + i];
+            auto b = HostVecX.data()[bid * HostVecX.strides()[0] + i];
+            if (std::abs(a - b) > 1e-3) {
+                std::println("VecVec::copy: element mismatch at [{}][{}]", b, i);
+                std::println("CPU value: {} GPU value: {}", b, a);
+                error = true; break;
+            }
+        }
+    }
+
+    if (!error)
+        std::println("VecVec::copy :: Correctness :: test passed");
+    else
+        std::println("VecVec::copy :: Correctness :: test failed");
+
     return 0;
 }

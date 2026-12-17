@@ -133,7 +133,7 @@ static Tensor<f32> matmul(const Tensor<T>& MatA, const Tensor<T>& MatB) {
 template <typename Ty, typename Tx, typename Ta>
 static void axpy(const i64 size,
                 Tensor<Ty>& y, const u32 inc_y, const u32 stride_y,
-                Tensor<Tx>& x, const u32 inc_x, const u32 stride_x,
+                const Tensor<Tx>& x, const u32 inc_x, const u32 stride_x,
                 const Ta a, const u32 batch_count) 
 {
     i64 access_y = batch_count * static_cast<i64>(stride_y);

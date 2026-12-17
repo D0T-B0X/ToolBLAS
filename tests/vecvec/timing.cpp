@@ -1,4 +1,5 @@
 #include "../../vecvec/axpy.hpp"
+#include "../../vecvec/copy.hpp"
 #include "../helper.hpp"
 
 #ifdef BLAS_TIMING
@@ -20,7 +21,12 @@ int main(int argc, char* argv[]) {
     VecVec::axpy<f32, f32, f32>(VecY.shape()[0], 
         VecY, 1, static_cast<u32>(VecY.strides()[0]), 
         VecX, 1, VecX.strides()[0],
-        1.0f, 1);
+        1.0f, static_cast<u32>(yb));
+
+    VecVec::copy<f32, f32>(VecY.shape()[0],
+        VecY, 1, static_cast<u32>(VecY.strides()[0]),
+        VecX, 1, static_cast<u32>(VecX.strides()[0]),
+        static_cast<u32>(yb));
         
     return 0;
 }

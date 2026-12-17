@@ -1,4 +1,3 @@
-#include "../blas_types.hpp"
 #include "sgemm.hpp"
 
 #include <hip/amd_detail/amd_hip_runtime.h>
