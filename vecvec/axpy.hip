@@ -1,4 +1,4 @@
-#include "../blas_types.hpp"
+#include "axpy.hpp"
 
 #include <hip/amd_detail/amd_hip_runtime.h>
 #include <hip/hip_runtime.h>
@@ -69,11 +69,11 @@ void axpy(
     const u32 batch_count
 ) {
     // requirements verification
-    i64 access_y = batch_count * static_cast<i64>(stride_y);
-    i64 access_x = batch_count * static_cast<i64>(stride_x);
-    if (access_y >= y.numel() || access_x >= x.numel())
+    i64 max_idx_y = (batch_count - 1) * stride_y + (size - 1) * inc_y;
+    i64 max_idx_x = (batch_count - 1) * stride_x + (size - 1) * inc_x;
+    if (max_idx_x >= x.numel() || max_idx_y >= y.numel())
         throw std::runtime_error(
-            "VecVec::axpy: input size overflows tensor length");
+                "VecVec::axpy: invalid input size");
     if (y.ndim() > 2 || x.ndim() > 2) 
         throw std::runtime_error(
             "VecVec::axpy: expected vectors or matrices as input");
