@@ -56,10 +56,10 @@ void copy(
     const i64 size, 
     Tensor<Ty>& y, 
     const u32 inc_y, 
-    const i64 stride_y, 
+    const u32 stride_y, 
     const Tensor<Tx>& x,
     const u32 inc_x,
-    const i64 stride_x,
+    const u32 stride_x,
     const u32 batch_count
 ) {
     i64 max_idx_y = (batch_count - 1) * stride_y + (size - 1) * inc_y;
@@ -73,7 +73,6 @@ void copy(
     if (y.device() == Device::CPU || x.device() == Device::CPU) 
         throw std::logic_error(
             "VecVec::copy: expected device tensors, got host tensors");
-
     auto ceil_div = [](i64 a, i64 b) -> i64 { return (a + b - 1) / b; };
 
     dim3 block(1024);
@@ -104,7 +103,7 @@ void copy(
     HIP_CHECK(hipGetLastError());
 
     i64 ops = size * batch_count;
-    i64 throughput = ops / static_cast<i64>(elapsed * 0.001);
+    f64 throughput = ops / static_cast<f64>(elapsed * 0.001);
 
     std::println("VecVec::copy :: Timing Debug :: Kernel time: {}", elapsed);
     std::println("VecVec::copy :: Timing Debug :: Throughput: {} TFLOPS", throughput * 1e-12);
