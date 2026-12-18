@@ -77,9 +77,6 @@ void axpy(
     if (y.ndim() > 2 || x.ndim() > 2) 
         throw std::runtime_error(
             "VecVec::axpy: expected vectors or matrices as input");
-    if (y.strides()[0] * inc_y >= size || x.strides()[0] * inc_x >= size)
-        throw std::runtime_error(
-            "VecVec::axpy: input size overflows tensor length");
     if (y.device() != Device::GPU || x.device() != Device::GPU)
         throw std::logic_error(
             "VecVec::axpy: expected GPU tensors");
@@ -116,10 +113,13 @@ void axpy(
     HIP_CHECK(hipGetLastError());
 
     const i64 ops = size * batch_count * 2;
+    const i64 bytes = size * batch_count * (sizeof(Tx) + 2 * sizeof(Ty));
     f64 throughput = ops / static_cast<f64>(elapsed * 0.001);
+    f64 bandwidth = bytes / static_cast<f64>(elapsed * 0.001);
 
     std::println("VecVec::axpy :: Timing Debug :: Kernel time: {}ms", elapsed);
-    std::println("VecVec::axpy :: Timing Debug :: Final throughput: {} TFLOPS", throughput / 1e12);
+    std::println("VecVec::axpy :: Timing Debug :: Throughput: {} TFLOPS", throughput / 1e12);
+    std::println("VecVec::axpy :: Timing Debug :: Bandwidth: {} GB/s", bandwidth / std::pow(1000, 3));
 #endif
 
 #ifndef BLAS_TIMING

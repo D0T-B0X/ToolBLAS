@@ -103,10 +103,13 @@ void copy(
     HIP_CHECK(hipGetLastError());
 
     i64 ops = size * batch_count;
+    i64 bytes = size * batch_count * (sizeof(Tx) + sizeof(Ty));
     f64 throughput = ops / static_cast<f64>(elapsed * 0.001);
+    f64 bandwidth = bytes / static_cast<f64>(elapsed * 0.001);
 
     std::println("VecVec::copy :: Timing Debug :: Kernel time: {}", elapsed);
     std::println("VecVec::copy :: Timing Debug :: Throughput: {} TFLOPS", throughput * 1e-12);
+    std::println("VecVec::copy :: Timing Debug :: Bandwidth: {} GB/s", bandwidth / std::pow(1000, 3));
 #endif
 
     copy_device<Ty, Tx><<<grid, block>>>(
