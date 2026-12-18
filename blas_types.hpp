@@ -42,7 +42,6 @@ using f64 = double;
 // verify type signatures
 static_assert(sizeof(f16) == 2 && sizeof(f32) == 4 && sizeof(f64) == 8);
 
-enum class DType : u8 { F32 = 0, F64 = 1, U32 = 2, U64 = 3 };
 enum class Device : u8 { CPU, GPU };
 
 template <typename T>
@@ -54,14 +53,6 @@ struct TensorView {
     i64 ndim;
     bool contiguous;
 };
-
-template <typename T> inline constexpr bool unsupported_type = false;
-template <typename T> struct dtype_of { static_assert(unsupported_type<T>, "unsupported type"); };
-// supported dtypes  
-template<> struct dtype_of<f32> { static constexpr DType value = DType::F32; };
-template<> struct dtype_of<f64> { static constexpr DType value = DType::F64; };
-template<> struct dtype_of<u32> { static constexpr DType value = DType::U32; };
-template<> struct dtype_of<u64> { static constexpr DType value = DType::U64; };
 
 template <typename T>
 class Tensor {
@@ -327,7 +318,6 @@ public:
     i64                     numel()         const { return this->numel_; }
     i64                     ndim()          const { return static_cast<i64>(this->shape_.size()); }
 
-    static constexpr DType      dtype()               { return dtype_of<T>::value; }
     Device                      device()        const { return this->device_; }
 
     bool                        is_owned()      const { return this->owned_; }
