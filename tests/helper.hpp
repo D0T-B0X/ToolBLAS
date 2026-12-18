@@ -16,10 +16,10 @@ namespace Test
 
 // Argument Parser
 struct Config {
-    i64 XA = 128;
-    i64 YA = 128;
-    i64 XB = 128;
-    i64 YB = 128;
+    i64 RA = 128;
+    i64 CA = 128;
+    i64 RB = 128;
+    i64 CB = 128;
 };
 
 static bool parse_int64(std::string_view str, i64& out) {
@@ -35,35 +35,35 @@ static Config parse_args(int argc, char* argv[]) {
     for (std::size_t i = 1; i < args.size(); ++i) {
         std::string_view arg = args[i];
 
-        if ((arg == "-xa" || arg == "--xa") && i + 1 < args.size()) {
-            if (!parse_int64(args[++i], cfg.XA)) {
-                std::println(stderr, "Invalid value for XA: {}", args[i]);
+        if ((arg == "-ra" || arg == "--ra") && i + 1 < args.size()) {
+            if (!parse_int64(args[++i], cfg.RA)) {
+                std::println(stderr, "Invalid value for RA: {}", args[i]);
                 std::exit(1);
             }
-            std::print("x_a: {} ", cfg.XA);
-        } else if ((arg == "-ya" || arg == "--ya") && i + 1 < args.size()) {
-            if (!parse_int64(args[++i], cfg.YA)) {
-                std::println(stderr, "Invalid value for YA: {}", args[i]);
+            std::print("r_a: {} ", cfg.RA);
+        } else if ((arg == "-ca" || arg == "--ca") && i + 1 < args.size()) {
+            if (!parse_int64(args[++i], cfg.CA)) {
+                std::println(stderr, "Invalid value for CA: {}", args[i]);
                 std::exit(1);
             }
-            std::print("y_a: {} ", cfg.YA);
-        } else if ((arg == "-xb" || arg == "--xb") && i + 1 < args.size()) {
-            if (!parse_int64(args[++i], cfg.XB)) {
-                std::println(stderr, "Invalid value for XB: {}", args[i]);
+            std::print("c_a: {} ", cfg.CA);
+        } else if ((arg == "-rb" || arg == "--rb") && i + 1 < args.size()) {
+            if (!parse_int64(args[++i], cfg.RB)) {
+                std::println(stderr, "Invalid value for RB: {}", args[i]);
                 std::exit(1);
             }
-            std::print("x_b: {} ", cfg.XB);
-        } else if ((arg == "-yb" || arg == "--yb") && i + 1 < args.size()) {
-            if (!parse_int64(args[++i], cfg.YB)) {
-                std::println(stderr, "Invalid value for YB: {}", args[i]);
+            std::print("r_b: {} ", cfg.RB);
+        } else if ((arg == "-cb" || arg == "--cb") && i + 1 < args.size()) {
+            if (!parse_int64(args[++i], cfg.CB)) {
+                std::println(stderr, "Invalid value for CB: {}", args[i]);
                 std::exit(1);
             }
-            std::print("y_b: {} ", cfg.YB);
+            std::print("c_b: {} ", cfg.CB);
         } else if (arg == "-h" || arg == "--help") {
-            std::println("Usage: {} [--x <int> <int>] [--y <int> <int>]", args[0]);
+            std::println("Usage: {} [-xa <int>] [-ya <int>] [-xb <int>] [-yb <int>]", args[0]);
             std::exit(0);
         } else {
-            std::println(stderr, "Unknown argument: {}\nUsage: {} [--xa <int>] [--ya <int>] [--xb <int>] [--yb <int>]", arg, args[0]);
+            std::println(stderr, "Unknown argument: {}\nUsage: {} [-xa <int>] [-ya <int>] [-xb <int>] [-yb <int>]", arg, args[0]);
             std::exit(1);
         }
     }
