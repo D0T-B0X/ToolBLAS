@@ -161,6 +161,26 @@ static void axpy(const i64 size,
     }
 }
 
+template <typename Y, typename X, typename O>
+std::vector<O> dot(const Tensor<Y>& y, const Tensor<X>& x) {
+    if (y.ndim() > 2 || x.ndim() > 2)
+        throw std::runtime_error(
+            "VecVec::dot: expected tensors of rank 1 or 2"); 
+    if (y.device() != Device::GPU || x.device() != Device::GPU)
+        throw std::logic_error(
+            "VecVec::dot: expected tensors on device");
+
+    std::vector<O> output(y.shape()[1]);
+    for (usize i = 0; i < y.shape()[1]; ++i) {
+        O sum = O(0);
+        for(usize j = 0; j < y.shape()[0]; ++j) {
+            output[i] += static_cast<O>(x.data()[i * x.strides()[0] + j] * y.data()[i * y.strides()[0] + j]);
+        }
+    }
+
+    return output;
+}
+
 // read data from given files and pass the pointer
 template <typename T>
 static T* read_data(std::string_view filename, std::initializer_list<const i64> shape) {

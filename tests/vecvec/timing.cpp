@@ -1,5 +1,6 @@
 #include "../../vecvec/axpy.hpp"
 #include "../../vecvec/copy.hpp"
+#include "../../vecvec/dot.hpp"
 #include "../helper.hpp"
 
 #ifdef BLAS_TIMING
@@ -28,6 +29,10 @@ int main(int argc, char* argv[]) {
         VecY, 1, static_cast<u32>(VecY.strides()[0]),
         VecX, 1, static_cast<u32>(VecX.strides()[0]),
         static_cast<u32>(VecY.shape()[0]));
+
+    auto _ = VecVec::dot<f32, f32, f32>(VecY.shape()[0], 
+        VecY, 0, 1, static_cast<u32>(VecY.strides()[0]),
+        VecX, 0, 1, static_cast<u32>(VecX.strides()[0]), cb);
         
     std::println("VecVec :: Timing :: all tests passed");
     return 0;

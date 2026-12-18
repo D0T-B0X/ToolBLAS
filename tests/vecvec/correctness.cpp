@@ -1,5 +1,6 @@
 #include "../../vecvec/axpy.hpp"
 #include "../../vecvec/copy.hpp"
+#include "../../vecvec/dot.hpp"
 #include "../helper.hpp"
 
 #include <cmath>
@@ -20,6 +21,8 @@ int main(int argc, char* argv[]) {
 
     auto HostVecY = VecY.clone().to_host();
     const auto HostVecX = VecX.clone().to_host();
+
+    // axpy
 
     // GPU results
     VecVec::axpy<f32, f32, f32>(VecY.shape()[0], 
@@ -50,6 +53,7 @@ int main(int argc, char* argv[]) {
     else
         std::println("VecVec::axpy :: Correctness :: test failed");
 
+    // copy 
     VecY = VecY.to_device();
     VecVec::copy<f32, f32>(VecY.shape()[0], 
     VecY, 1, static_cast<u32>(VecY.strides()[0]), 
@@ -73,6 +77,29 @@ int main(int argc, char* argv[]) {
         std::println("VecVec::copy :: Correctness :: test passed");
     else
         std::println("VecVec::copy :: Correctness :: test failed");
+
+    // dot
+
+    auto out_device = VecVec::dot<f32, f32, f32>(VecY.shape()[0], 
+        VecY, 0, 1, VecY.strides()[0], 
+        VecX, 0, 1, VecX.strides()[0], yb);
+    auto out_host = Test::dot<f32, f32, f32>(VecY, VecX);
+
+    error = false;
+    for (usize bid = 0; bid < yb; ++bid) {
+        auto a = out_device[bid];
+        auto b = out_host[bid];
+        if (std::abs(a - b) > 1e-3) {
+            std::println("VecVec::dot: element mismatch at [{}]", b);
+            std::println("CPU value: {} GPU value: {}", b, a);
+            error = true; break;
+        }
+    }
+
+    if (!error)
+        std::println("VecVec::dot :: Correctness :: test passed");
+    else
+        std::println("VecVec::dot :: Correctness :: test failed");
 
     return 0;
 }

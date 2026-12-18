@@ -1,5 +1,6 @@
 #include "../../vecvec/axpy.hpp"
 #include "../../vecvec/copy.hpp"
+#include "../../vecvec/dot.hpp"
 #include "../helper.hpp"
 
 int main(int argc, char* argv[]) {
@@ -16,13 +17,16 @@ int main(int argc, char* argv[]) {
 
     VecVec::axpy<f32, f32, f32>(VecY.shape()[0],
         VecY, 1, static_cast<u32>(VecY.strides()[0]), 
-        VecX, 1, static_cast<u32>(VecX.strides()[0]), 1.0f, 
-        yb);
+        VecX, 1, static_cast<u32>(VecX.strides()[0]), 1.0f, yb);
 
     VecVec::copy<f32, f32>(VecY.shape()[0], 
-    VecY, 1, static_cast<u32>(VecY.strides()[0]), 
-    VecX, 1, static_cast<u32>(VecX.strides()[0]), yb);
+        VecY, 1, static_cast<u32>(VecY.strides()[0]), 
+        VecX, 1, static_cast<u32>(VecX.strides()[0]), yb);
 
-    std::println("VecVec::axpy :: Timing Debug :: Test passed");
+    VecVec::dot<f32, f32, f32>(VecY.shape()[0], 
+        VecY, 0, 1, static_cast<u32>(VecY.strides()[0]),
+        VecX, 0, 1, static_cast<u32>(VecX.strides()[0]), yb);
+
+    std::println("VecVec::axpy :: Execution Debug :: Test passed");
     return 0;
 }
